@@ -1,0 +1,152 @@
+version: '3.8'
+
+services:
+  scylla:
+    image: scylladb/scylla:5.2
+    container_name: paxeer-scylla
+    restart: unless-stopped
+    ports:
+      - "9042:9042"     # CQL port
+      - "9160:9160"     # Thrift port (legacy)
+      - "7000:7000"     # Inter-node communication
+      - "7001:7001"     # TLS inter-node communication
+      - "10000:10000"   # REST API
+    volumes:
+      - scylla_data:/var/lib/scylla
+      - ./scylla.yaml:/etc/scylla/scylla.yaml:ro
+      - ../database:/docker-entrypoint-initdb.d
+    environment:
+      - SCYLLA_CLUSTER_NAME=paxeer_oracle_cluster
+      - SCYLLA_ENDPOINT_SNITCH=GossipingPropertyFileSnitch
+      - SCYLLA_DC=datacenter1
+      - SCYLLA_RACK=rack1
+    command: 
+      - --seeds=127.0.0.1
+      - --smp=2
+      - --memory=2G
+      - --overprovisioned=1
+      - --api-address=0.0.0.0
+      - --listen-address=0.0.0.0
+      - --rpc-address=0.0.0.0
+      - --broadcast-address=127.0.0.1
+      - --broadcast-rpc-address=127.0.0.1
+    healthcheck:
+      test: ["CMD-SHELL", "cqlsh -e 'describe cluster'"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    logging:
+      options:
+        max-size: "100m"
+        max-file: "3"
+
+  scylla-manager:
+    image: scylladb/scylla-manager:3.2
+    container_name: paxeer-scylla-manager
+    restart: unless-stopped
+    depends_on:
+      scylla:
+        condition: service_healthy
+    ports:
+      - "56080:56080"   # Manager API
+    volumes:
+      - scylla_manager_data:/var/lib/scylla-manager
+    environment:
+      - SCYLLA_MANAGER_DB_HOSTS=scylla:9042
+    command:
+      - --config-file=/etc/scylla-manager/scylla-manager.yaml
+      - --debug
+
+  # Monitoring with Prometheus and Grafana
+  prometheus:
+    image: prom/prometheus:v2.47.0
+    container_name: paxeer-prometheus
+    restart: unless-stopped
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    depends_on:
+      - scylla
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/etc/prometheus/console_libraries'
+      - '--web.console.templates=/etc/prometheus/consoles'
+      - '--storage.tsdb.retention.time=30d'
+      - '--web.enable-lifecycle'
+
+  grafana:
+    image: grafana/grafana:10.1.0
+    container_name: paxeer-grafana
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=paxeer_admin
+      - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_INSTALL_PLUGINS=grafana-piechart-panel
+    depends_on:
+      - prometheus
+
+  # Redis for caching frequently accessed data
+  redis:
+    image: redis:7.2-alpine
+    container_name: paxeer-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+
+  # Oracle Worker Service
+  oracle-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: paxeer-oracle-worker
+    restart: unless-stopped
+    ports:
+      - "3001:3001"   # API port
+      - "8080:8080"   # WebSocket port
+    volumes:
+      - ./logs:/app/logs
+      - ../.env:/app/.env:ro
+    environment:
+      - NODE_ENV=production
+      - SCYLLA_HOSTS=scylla:9042
+      - REDIS_HOST=redis:6379
+    depends_on:
+      scylla:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+volumes:
+  scylla_data:
+    driver: local
+  scylla_manager_data:
+    driver: local
+  prometheus_data:
+    driver: local
+  grafana_data:
+    driver: local
+  redis_data:
+    driver: local
+
+networks:
+  default:
+    name: paxeer_oracle_network
+    driver: bridge

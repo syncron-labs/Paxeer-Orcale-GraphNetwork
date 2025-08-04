@@ -1,0 +1,53 @@
+{
+  "name": "paxeer-oracle-worker",
+  "version": "1.0.0",
+  "description": "Distributed Oracle Network Worker for Paxeer ecosystem with ScyllaDB backend",
+  "main": "start_worker.js",
+  "scripts": {
+    "start": "node start_worker.js",
+    "dev": "NODE_ENV=development node start_worker.js",
+    "prod": "NODE_ENV=production node start_worker.js",
+    "setup-db": "cqlsh -f ../database/scylla_schema.cql",
+    "test": "jest",
+    "lint": "eslint .",
+    "docker:start": "docker-compose up -d",
+    "docker:stop": "docker-compose down",
+    "docker:logs": "docker-compose logs -f scylla"
+  },
+  "dependencies": {
+    "ethers": "^6.8.0",
+    "cassandra-driver": "^4.7.2",
+    "express": "^4.18.2",
+    "cors": "^2.8.5",
+    "ws": "^8.14.0",
+    "winston": "^3.11.0",
+    "dotenv": "^16.3.1",
+    "uuid": "^9.0.1",
+    "lodash": "^4.17.21",
+    "moment": "^2.29.4"
+  },
+  "devDependencies": {
+    "jest": "^29.7.0",
+    "eslint": "^8.51.0",
+    "nodemon": "^3.0.1",
+    "supertest": "^6.3.3"
+  },
+  "keywords": [
+    "blockchain",
+    "oracle",
+    "defi",
+    "paxeer",
+    "scylladb",
+    "real-time",
+    "monitoring"
+  ],
+  "author": "Paxeer Development Team",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/paxeer/oracle-network.git"
+  }
+}
